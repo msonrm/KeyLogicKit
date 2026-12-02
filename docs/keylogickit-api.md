@@ -122,14 +122,25 @@ init()  // 辞書変換エンジンを初期化
 ## KeyRouter — キールーティング（struct）
 
 ```swift
-init(definition: KeymapDefinition)
+init(definition: KeymapDefinition, layout: String? = nil)
 func route(_ event: KeyEvent, isComposing: Bool, state: InputManager.ConversionState,
            isDirectEnglishMode: Bool = false) -> KeyAction
 ```
 
 | プロパティ | 型 | 説明 |
 |---|---|---|
-| `definition` | `KeymapDefinition` | キーマップ定義 |
+| `definition` | `KeymapDefinition` | キーマップ定義（v2 の役は畳み込み済み） |
+| `layout` | `String?` | 役の追加バインドに使ったレイアウト（`layouts` のキー） |
+
+**v2 の役（`roles` / `layouts`）は init で物理キーへ解決する**（`definition.foldingRoles(layout:)`）。
+ルーティングは `hidToKey` だけを見るので、未解決の定義では親指キーなどの役がどのキーにも載らない。
+
+- `layout`: どのレイアウトの**追加**バインドを使うか。nil なら役の既定候補（`roles[].keys`）だけ。
+  例: NICOLA は既定で `lang2` / `lang1`（JIS の英数・かな）に親指が載り、`"us"` を渡すと
+  `space` / `rightAlt` にも載る。どのキーが届くかはホストが知っているので、ホストが決める
+- 畳み込みは冪等。`ExpandedKeymap(definition:layout:).definition` を渡しても結果は同じ
+- `IMETextView` は `keyRouter.layout` を `ExpandedKeymap` にも渡す。同じ配列でも `layout` が
+  変われば入力マッピングを更新する
 
 ## KeyAction — IME アクション enum
 
@@ -378,12 +389,12 @@ static let currentFormatVersion = "1.0"
 ランタイムでのプレフィックスセット構築や `_comment` フィルタリングを排除する。
 
 ```swift
-init(definition: KeymapDefinition)
+init(definition: KeymapDefinition, layout: String? = nil)
 ```
 
 | プロパティ | 型 | 説明 |
 |---|---|---|
-| `definition` | `KeymapDefinition` | 元のキーマップ定義 |
+| `definition` | `KeymapDefinition` | キーマップ定義（v2 の役は `layout` で畳み込み済み） |
 | `inputMappings` | `[String: String]?` | マージ済み入力マッピング（`_comment` フィルタ済み） |
 | `prefixSet` | `Set<String>` | greedy longest-match 用プレフィックス集合 |
 | `characterMap` | `[Character: Character]` | 半角→全角変換テーブル（sequential のみ） |
@@ -438,6 +449,7 @@ init(configuration: KeymapManagerConfiguration)
 | プロパティ | 型 | 説明 |
 |---|---|---|
 | `entries` | `[KeymapEntry]` | 全キーマップエントリ |
+| `unreadableCustomKeymaps` | `[UnreadableKeymap]` | 読み込めなかったカスタムキーマップ（`reload()` で更新） |
 | `selectedEntryID` | `String` | 選択中の ID |
 | `selectedEntryName` | `String` | 選択中の表示名 |
 | `lastError` | `String?` | エラーメッセージ |
@@ -450,7 +462,19 @@ init(configuration: KeymapManagerConfiguration)
 | `importKeymap(from: URL) throws` | インポート |
 | `deleteCustomKeymap(entryID: String) throws` | カスタムキーマップ削除 |
 
-関連型: `KeymapManagerConfiguration` struct（`additionalKeymaps`, `defaultKeymapID`）、`KeymapEntry` struct（`id`, `name`, `isBuiltIn`）
+| static プロパティ | 型 | 説明 |
+|---|---|---|
+| `legacyEntryIDs` | `[String: String]` | 廃止された組み込み ID → 現行 ID |
+
+関連型: `KeymapManagerConfiguration` struct（`additionalKeymaps`, `defaultKeymapID`）、`KeymapEntry` struct（`id`, `name`, `isBuiltIn`）、`UnreadableKeymap` struct（`id`, `fileName`, `reason`）
+
+- **読めないカスタムキーマップ**: `Documents/Keymaps/` にあるがデコードに失敗したファイル
+  （v1 = 版ゲートで拒否、未知のフィールド、壊れた JSON など）は `entries` に載らず
+  `unreadableCustomKeymaps` に入る。`reason` は `DecodingError` の説明文。
+  `id`（`"custom:<fileName>"`）をそのまま `deleteCustomKeymap(entryID:)` に渡して消せる
+- **廃止 ID の読み替え**: 保存済みの選択が `legacyEntryIDs` のキー（`builtin:nicola_us` 等、
+  v2 で JIS/US を統合する前の ID）なら、init で現行 ID へ読み替えて保存し直す。
+  対応先の無い ID や一覧に無い ID は `defaultKeymapID` にフォールバックする
 
 ## DefaultKeymaps — 組み込みキーマップ（enum）
 
@@ -459,18 +483,22 @@ init(configuration: KeymapManagerConfiguration)
 | `romajiUS` | `KeymapDefinition` | 標準ローマ字（US） |
 | `romajiJIS` | `KeymapDefinition` | 標準ローマ字（JIS） |
 | `standardRomajiTable` | `[String: String]` | ベースローマ字テーブル（標準 IME 準拠、外来音・小書き含む） |
-| `allKeymaps` | `[(id: String, definition: KeymapDefinition)]` | 全組み込みキーマップ（US/JIS 各配列） |
+| `allKeymaps` | `[(id: String, definition: KeymapDefinition)]` | 全組み込みキーマップ |
 | `h2zMapUS` | `[Character: Character]` | 半角→全角マップ（US） |
 | `loadBundleKeymap(_ name: String) -> KeymapDefinition?` | Bundle からキーマップ読み込み |
 
 `allKeymaps` に含まれる組み込みキーマップ:
 - `builtin:romaji_us` / `builtin:romaji_jis` — ローマ字
-- `builtin:azik_us` / `builtin:azik_jis` — AZIK
-- `builtin:tsuki2-263_us` / `builtin:tsuki2-263_jis` — 月配列2-263
-- `builtin:nicola_us` / `builtin:nicola_jis` — NICOLA
-- `builtin:romaji_colemak_us` / `builtin:romaji_colemak_jis` — ローマ字(Colemak)
-- `builtin:shingeta_us` / `builtin:shingeta_jis` — 新下駄配列
-- `builtin:tsubame_us` / `builtin:tsubame_jis` — つばめ配列
+- `builtin:azik` — AZIK
+- `builtin:tsuki2-263` — 月配列2-263
+- `builtin:nicola` — NICOLA
+- `builtin:naginata` — 薙刀式
+- `builtin:romaji_colemak` — ローマ字(Colemak)
+- `builtin:oyayubi_pyun_1key` — 親指ぴゅん 1キー版
+
+JSON 配列は keymap v2 で JIS/US を 1 本に統合した（レイアウトの差は `roles` / `layouts` が吸収し、
+`KeyRouter(definition:layout:)` で選ぶ）。ローマ字だけは内蔵で US / JIS の 2 本が残っている。
+旧 ID（`builtin:<配列>_us` / `_jis`）は `KeymapManager.legacyEntryIDs` で読み替える。
 
 ## ChordKey — 同時打鍵キー識別子（enum, Codable, Hashable）
 

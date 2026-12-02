@@ -92,7 +92,7 @@ public class IMETextView: UITextView {
     public var inputManager: InputManager? {
         didSet {
             guard inputManager !== oldValue else { return }
-            inputManager?.updateKeymap(ExpandedKeymap(definition: keyRouter.definition))
+            inputManager?.updateKeymap(ExpandedKeymap(definition: keyRouter.definition, layout: keyRouter.layout))
             // 外部入力（ゲームパッド等）からの composing テキスト変更を反映
             inputManager?.onComposingTextChange = { [weak self] event in
                 self?.handleExternalComposingChange(event)
@@ -139,9 +139,11 @@ public class IMETextView: UITextView {
     public var keyRouter = KeyRouter(definition: DefaultKeymaps.romajiUS) {
         didSet {
             syncChordBufferTables()
-            // キーマップ切替時に入力マッピングを同期（同一定義の再代入はスキップ）
-            if keyRouter.definition.name != oldValue.definition.name {
-                inputManager?.updateKeymap(ExpandedKeymap(definition: keyRouter.definition))
+            // キーマップ・レイアウト切替時に入力マッピングを同期（同一定義の再代入はスキップ）。
+            // 同じ配列でもレイアウトが変われば役の載る物理キー（hidToChordKey）が変わる
+            if keyRouter.definition.name != oldValue.definition.name
+                || keyRouter.layout != oldValue.layout {
+                inputManager?.updateKeymap(ExpandedKeymap(definition: keyRouter.definition, layout: keyRouter.layout))
             }
         }
     }

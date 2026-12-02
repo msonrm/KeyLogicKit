@@ -51,8 +51,41 @@ public class KeymapManager {
         public let isBuiltIn: Bool
     }
 
+    /// 読み込めなかったカスタムキーマップ
+    ///
+    /// `Documents/Keymaps/` にあるが、デコードに失敗したファイル（v1 の配列 = 版ゲートで拒否、
+    /// 未知のフィールド、壊れた JSON など）。`entries` には載らないので、ホストはこれを表示して
+    /// `deleteCustomKeymap(entryID:)` で消せるようにする（`id` がそのまま渡せる）。
+    public struct UnreadableKeymap: Identifiable, Hashable, Sendable {
+        /// エントリ ID（`"custom:<fileName>"`）。`deleteCustomKeymap(entryID:)` に渡せる
+        public let id: String
+        /// ファイル名
+        public let fileName: String
+        /// 読み込めなかった理由（`DecodingError` の説明文。UI 表示用）
+        public let reason: String
+    }
+
     /// 全キーマップエントリ（組み込み + カスタム）
     public private(set) var entries: [KeymapEntry] = []
+
+    /// 読み込めなかったカスタムキーマップ（`reload()` で更新）
+    public private(set) var unreadableCustomKeymaps: [UnreadableKeymap] = []
+
+    /// 廃止された組み込みキーマップ ID → 現行 ID
+    ///
+    /// keymap v2 で JIS/US が 1 本に統合され、`builtin:<配列>_us` / `_jis` が `builtin:<配列>` になった。
+    /// 保存済みの選択がこれらを指していれば、起動時に現行 ID へ読み替える。
+    /// 対応先の無い配列（新下駄・つばめ）は載せない = 既定にフォールバックする。
+    public static let legacyEntryIDs: [String: String] = [
+        "builtin:azik_us": "builtin:azik",
+        "builtin:azik_jis": "builtin:azik",
+        "builtin:tsuki2-263_us": "builtin:tsuki2-263",
+        "builtin:tsuki2-263_jis": "builtin:tsuki2-263",
+        "builtin:nicola_us": "builtin:nicola",
+        "builtin:nicola_jis": "builtin:nicola",
+        "builtin:romaji_colemak_us": "builtin:romaji_colemak",
+        "builtin:romaji_colemak_jis": "builtin:romaji_colemak",
+    ]
 
     /// 選択中のエントリ ID
     public var selectedEntryID: String {
@@ -88,7 +121,10 @@ public class KeymapManager {
         self.configuration = configuration
         // UserDefaults から選択状態を復元
         let savedID = UserDefaults.standard.string(forKey: Self.selectedKeymapIDKey)
-        self.selectedEntryID = savedID ?? configuration.defaultKeymapID
+        // 廃止された組み込み ID は現行 ID へ読み替える（init 中は didSet が走らないので明示的に保存）
+        let migratedID = savedID.flatMap { Self.legacyEntryIDs[$0] }
+        self.selectedEntryID = migratedID ?? savedID ?? configuration.defaultKeymapID
+        if migratedID != nil { persist() }
         reload()
         // 保存された ID が一覧にない場合はデフォルトにフォールバック
         if !entries.contains(where: { $0.id == selectedEntryID }) {
@@ -113,15 +149,42 @@ public class KeymapManager {
         }
 
         // カスタムキーマップ（Documents/Keymaps/ 内の JSON ファイル）
+        // 読めないファイルは黙って捨てず unreadableCustomKeymaps に回す（UI から削除できるように）
+        var newUnreadable: [UnreadableKeymap] = []
         for url in KeymapStore.listCustomKeymaps() {
             let fileName = url.lastPathComponent
             let entryID = "custom:\(fileName)"
-            if let definition = try? KeymapStore.load(from: url) {
+            do {
+                let definition = try KeymapStore.load(from: url)
                 newEntries.append(KeymapEntry(id: entryID, name: definition.name, isBuiltIn: false))
+            } catch {
+                newUnreadable.append(UnreadableKeymap(
+                    id: entryID, fileName: fileName, reason: Self.describe(error)
+                ))
             }
         }
 
         entries = newEntries
+        unreadableCustomKeymaps = newUnreadable
+    }
+
+    /// 読み込みエラーを UI 向けの 1 文にする
+    ///
+    /// `DecodingError` は `localizedDescription` が汎用文（「データが壊れている」等）になり
+    /// 版ゲートや未知フィールドの説明が消えるので、`debugDescription` を取り出す。
+    private static func describe(_ error: Error) -> String {
+        if let decodingError = error as? DecodingError {
+            switch decodingError {
+            case .dataCorrupted(let context),
+                 .keyNotFound(_, let context),
+                 .typeMismatch(_, let context),
+                 .valueNotFound(_, let context):
+                return context.debugDescription
+            @unknown default:
+                break
+            }
+        }
+        return error.localizedDescription
     }
 
     // MARK: - キーマップ読み込み

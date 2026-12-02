@@ -17,12 +17,26 @@ import Foundation
 @MainActor
 public struct KeyRouter {
 
-    /// キーマップ定義
+    /// キーマップ定義（v2 の役は `layout` で物理キーへ畳み込み済み）
     public let definition: KeymapDefinition
 
+    /// 役の追加バインドに使ったレイアウト（`KeymapDefinition.layouts` のキー。例: `"us"`）
+    public let layout: String?
+
     /// 公開イニシャライザ
-    public init(definition: KeymapDefinition) {
-        self.definition = definition
+    ///
+    /// v2 の役（`roles` / `layouts`）はここで `KeymapDefinition.foldingRoles(layout:)` により
+    /// 物理キーへ解決する。ルーティングは `hidToKey` だけを見るので、解決しないと
+    /// 親指キーなどの役が**どのキーにも載らない**。畳み込みは冪等なので、
+    /// 解決済みの定義（`ExpandedKeymap.definition` 等）を渡しても結果は変わらない。
+    ///
+    /// - Parameters:
+    ///   - definition: キーマップ定義
+    ///   - layout: 役の**追加**バインドを適用するレイアウト（`layouts` のキー）。
+    ///     nil なら役の既定候補（`roles[].keys`）だけ。どのキーが届くかはホストが知っている。
+    public init(definition: KeymapDefinition, layout: String? = nil) {
+        self.definition = definition.foldingRoles(layout: layout)
+        self.layout = layout
     }
 
     /// キーイベントを KeyAction に変換する
