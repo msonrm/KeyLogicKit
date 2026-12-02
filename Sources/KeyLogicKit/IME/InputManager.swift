@@ -208,8 +208,21 @@ public class InputManager {
     /// 選択中の候補インデックス（全候補中の絶対位置）
     public private(set) var selectedCandidateIndex: Int = 0
 
-    /// 候補ウィンドウの最大表示件数
-    private static let windowSize = 9
+    /// 候補ウィンドウの最大表示件数（1 ページの件数）。既定は 9。
+    ///
+    /// ゲームパッドのようにページ送りで選ぶホストは少なめ（GIME は 5 = Android 版・へちまと同じ）にする。
+    /// 1 未満は 1 として扱う。変えたら次の変換から効く。
+    public var candidateWindowSize: Int = 9
+
+    private var windowSize: Int { max(1, candidateWindowSize) }
+
+    /// AzooKey の誤入力訂正（classic typo correction）を使うか。`nil`（既定）は AzooKey の既定に従う
+    /// （**iOS では有効**）。
+    ///
+    /// ★有効だと、直接入力（`appendDirectKana`）のかなは**濁点・半濁点・小書きの付け忘れ**として読み替えた
+    ///   候補も引く（フリック入力向けの表: コ → ゴ、ハ → バ / パ、ツ → ッ …）。濁点を明示的に打つ入力方式
+    ///   （GIME のゲームパッド等）では「こ」の 1 位が「ご」になるなど邪魔になるので `false` にする。
+    public var typoCorrectionEnabled: Bool?
 
     /// 候補ウィンドウを固定ページ方式にするか。
     ///
@@ -234,12 +247,12 @@ public class InputManager {
     /// 候補のページ数（`windowSize` 件ごと。候補が空なら 0）。`pagedCandidateWindow` 用だが、
     /// どちらのモードでも「選択位置を含む窓」の目安として読める。
     public var candidatePageCount: Int {
-        (candidates.count + Self.windowSize - 1) / Self.windowSize
+        (candidates.count + windowSize - 1) / windowSize
     }
 
     /// 選択中の候補が属するページ（0-based）
     public var candidatePageIndex: Int {
-        selectedCandidateIndex / Self.windowSize
+        selectedCandidateIndex / windowSize
     }
 
     /// 現在表示中の候補ウィンドウ範囲（スライディングウィンドウ。`pagedCandidateWindow` 時は固定ページ）
@@ -1160,7 +1173,7 @@ public class InputManager {
     /// 候補リスト変更時にウィンドウを先頭にリセットする
     private func resetVisibleRange() {
         let maxIndex = max(0, candidates.count - 1)
-        let upper = min(Self.windowSize - 1, maxIndex)
+        let upper = min(windowSize - 1, maxIndex)
         visibleCandidateRange = 0...upper
     }
 
@@ -1168,19 +1181,19 @@ public class InputManager {
     private func updateVisibleRange() {
         guard !candidates.isEmpty else { return }
         if pagedCandidateWindow {
-            let lower = candidatePageIndex * Self.windowSize
-            let upper = min(lower + Self.windowSize - 1, candidates.count - 1)
+            let lower = candidatePageIndex * windowSize
+            let upper = min(lower + windowSize - 1, candidates.count - 1)
             visibleCandidateRange = lower...upper
             return
         }
         let current = clampedVisibleRange
         if selectedCandidateIndex < current.lowerBound {
             // 上にはみ出た → 選択位置をウィンドウの先頭に
-            let upper = min(selectedCandidateIndex + Self.windowSize - 1, candidates.count - 1)
+            let upper = min(selectedCandidateIndex + windowSize - 1, candidates.count - 1)
             visibleCandidateRange = selectedCandidateIndex...upper
         } else if selectedCandidateIndex > current.upperBound {
             // 下にはみ出た → 選択位置をウィンドウの末尾に
-            let lower = max(selectedCandidateIndex - Self.windowSize + 1, 0)
+            let lower = max(selectedCandidateIndex - windowSize + 1, 0)
             visibleCandidateRange = lower...selectedCandidateIndex
         }
     }
@@ -1425,6 +1438,15 @@ public class InputManager {
     }
 
     /// 変換リクエストオプションを生成する
+    /// `typoCorrectionEnabled` → AzooKey の設定（nil = AzooKey の既定）
+    private var typoCorrectionMode: ConvertRequestOptions.TypoCorrectionMode {
+        switch typoCorrectionEnabled {
+        case .some(true): return .enabled
+        case .some(false): return .disabled
+        case .none: return .automatic
+        }
+    }
+
     private func makeConvertRequestOptions() -> ConvertRequestOptions {
         ConvertRequestOptions(
             N_best: 10,
@@ -1437,6 +1459,7 @@ public class InputManager {
             textReplacer: .withDefaultEmojiDictionary(),
             specialCandidateProviders: KanaKanjiConverter.defaultSpecialCandidateProviders,
             zenzaiMode: makeZenzaiMode(inferenceLimit: 10, richCandidates: true),
+            typoCorrectionMode: typoCorrectionMode,
             metadata: .init(versionString: "1.0")
         )
     }

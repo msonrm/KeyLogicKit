@@ -41,7 +41,9 @@ init()  // 辞書変換エンジンを初期化
 | `visibleCandidateRange` | `ClosedRange<Int>` | 表示中の候補ウィンドウ範囲 |
 | `visibleCandidateTexts` | `[String]` | ウィンドウ内の候補テキスト |
 | `selectedIndexInWindow` | `Int` | ウィンドウ内の選択位置（0-based） |
-| `pagedCandidateWindow` | `Bool`（get/set） | `true` で候補ウィンドウを固定ページ方式にする（既定 `false` = 1 件ずつスライド）。へちまと同じ。ページは 9 件ごと |
+| `pagedCandidateWindow` | `Bool`（get/set） | `true` で候補ウィンドウを固定ページ方式にする（既定 `false` = 1 件ずつスライド）。へちまと同じ。ページは `candidateWindowSize` 件ごと |
+| `candidateWindowSize` | `Int`（get/set） | 候補ウィンドウの最大表示件数（1 ページの件数）。既定 9。1 未満は 1 扱い。GIME は 5（2026-11-25〜） |
+| `typoCorrectionEnabled` | `Bool?`（get/set） | AzooKey の誤入力訂正（classic typo correction）。`nil`（既定）= AzooKey の既定（**iOS では有効**）。有効だと直接入力のかなを濁点・半濁点・小書きの付け忘れとして読み替えた候補も引く（コ → ゴ）。濁点を明示的に打つ入力方式では `false` にする（2026-11-25〜） |
 | `maxCandidateCount` | `Int?`（get/set） | 保持する変換候補の上限件数。`nil`（既定）= 無制限。へちまは 50 で打ち切り、ページ数を 6 以下に抑えて点列を常に出す |
 | `candidatePageCount` | `Int` | 候補のページ数（9 件ごと。候補なしは 0） |
 | `candidatePageIndex` | `Int` | 選択中の候補が属するページ（0-based） |

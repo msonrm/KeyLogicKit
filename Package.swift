@@ -13,7 +13,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter",
-                 revision: "27af9c5cd6bfb5afd09ad00cb1b8b753d41e0982",
+                 revision: "fddde10d346ed13b4ae0058327be38e8b26c8900",
                  traits: [
                      .trait(name: "ZenzaiCPU", condition: .when(traits: ["ZenzaiCPU"])),
                  ]),
