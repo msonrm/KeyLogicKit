@@ -824,11 +824,16 @@ public class InputManager {
 
     /// ウィンドウ内の番号で候補を直接選択・確定する（数字キー 1-9）
     ///
+    /// 表示中のウィンドウに無い番号は何もしない（nil）。`candidateWindowSize` を 9 未満にすると
+    /// 6〜9 などのキーが**画面に出ていない次ページ以降の候補**を確定してしまうため。
+    ///
     /// - Parameter offsetInWindow: ウィンドウ内の0-basedオフセット
     public func selectCandidateInWindow(at offsetInWindow: Int) -> ConfirmResult? {
-        let absoluteIndex = clampedVisibleRange.lowerBound + offsetInWindow
+        let window = clampedVisibleRange
+        let absoluteIndex = window.lowerBound + offsetInWindow
         guard state == .selecting,
-              absoluteIndex >= 0, absoluteIndex < candidates.count else { return nil }
+              offsetInWindow >= 0, window.contains(absoluteIndex),
+              absoluteIndex < candidates.count else { return nil }
         // 追加候補が選択されていても、数字キーは通常候補を直接選択
         isAdditionalCandidateSelected = false
         selectedCandidateIndex = absoluteIndex

@@ -109,7 +109,7 @@ init()  // 辞書変換エンジンを初期化
 | `requestConversion(forceSelecting: Bool = false)` | 変換開始（Space） |
 | `selectNextCandidate()` | 次の候補（Space/↓） |
 | `selectPrevCandidate()` | 前の候補（↑、先頭で追加候補を展開） |
-| `selectCandidateInWindow(at: Int) -> ConfirmResult?` | 数字キーで候補選択（1-9） |
+| `selectCandidateInWindow(at: Int) -> ConfirmResult?` | 数字キーで候補選択（1-9）。表示中のウィンドウに無い番号は nil（`candidateWindowSize` < 9 のとき） |
 | `confirmConversion() -> String` | 選択中の候補を確定 |
 | `confirmAll() -> String` | 全文確定 |
 | `confirmAllAsPrefix()` | 全文確定しつつ composition を維持（確定テキストを confirmedPrefix に蓄積） |
